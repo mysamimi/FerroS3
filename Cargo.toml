@@ -4,6 +4,26 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 description = "A high-performance, minimalist S3-compatible proxy written in Rust."
+authors = ["mysamimi"]
+repository = "https://github.com/mysamimi/ferros3"
+homepage = "https://github.com/mysamimi/ferros3"
+documentation = "https://docs.rs/ferros3"
+readme = "README.md"
+keywords = ["s3", "storage", "proxy", "minio", "aws"]
+categories = ["network-programming", "web-programming::http-server", "filesystem"]
+exclude = [
+    ".github/*",
+    ".claude/*",
+    "assets/*",
+    "packaging/*",
+    "scripts/*",
+    "Dockerfile*",
+    "build-freebsd11.sh",
+    "legacy-freebsd-build-osx.md",
+    "Makefile",
+    "openapi.yaml",
+    "API.md",
+]
 
 [dependencies]
 tokio = { version = "=1.35.1", features = ["full"] }
@@ -34,6 +54,7 @@ http-body-util = "0.1"
 # across those boundaries; the cost is release build time only.
 lto = "thin"
 codegen-units = 1
+strip = true
 
 [build-dependencies]
 cc = "1.0"

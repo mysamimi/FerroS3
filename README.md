@@ -1,6 +1,8 @@
 # 🦀 FerroS3
 
 [![CI](https://github.com/mysamimi/ferros3/actions/workflows/ci.yml/badge.svg)](https://github.com/mysamimi/ferros3/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/ferros3.svg)](https://crates.io/crates/ferros3)
+[![GHCR](https://img.shields.io/badge/GHCR-ferros3-blue?logo=docker)](https://github.com/mysamimi/ferros3/pkgs/container/ferros3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/mysamimi/ferros3)](https://github.com/mysamimi/ferros3/releases)
 [![Rust](https://img.shields.io/badge/Rust-2021-orange.svg?logo=rust)](https://www.rust-lang.org)
@@ -27,6 +29,11 @@
 -   **Build Stamp**: Every binary knows the revision it was built from and prints it on startup.
 
 ## 📦 Installation
+
+### Cargo (crates.io)
+```bash
+cargo install ferros3
+```
 
 ### Pre-built Binaries
 Check the [Releases](https://github.com/mysamimi/ferros3/releases) page for pre-built binaries for Linux and FreeBSD.
@@ -139,10 +146,49 @@ DEBIAN_MIRROR=https://deb.debian.org/debian ./build-freebsd11.sh
 
 ## 🐳 Docker
 
+### Pull from GHCR (Recommended)
+```bash
+docker pull ghcr.io/mysamimi/ferros3:latest
+docker run -p 8080:8080 \
+  -v ./config.yaml:/app/config.yaml:ro \
+  -v ./data:/data \
+  ghcr.io/mysamimi/ferros3:latest
+```
+
+### Pull from Docker Hub
+When Docker Hub credentials are configured in the release workflow:
+```bash
+docker pull docker.io/mysamimi/ferros3:latest
+docker run -p 8080:8080 \
+  -v ./config.yaml:/app/config.yaml:ro \
+  -v ./data:/data \
+  docker.io/mysamimi/ferros3:latest
+```
+
+### Build Locally
 ```bash
 docker build -t ferros3 .
-docker run -p 8080:8080 -v ./config.yaml:/app/config.yaml -v ./data:/data ferros3
+docker run -p 8080:8080 -v ./config.yaml:/app/config.yaml:ro -v ./data:/data ferros3
 ```
+
+The container image uses a multi-stage static `musl` build on `FROM scratch` for both `linux/amd64` and `linux/arm64`.
+
+## 📊 Resource Comparison: FerroS3 vs MinIO
+
+| Metric | FerroS3 | MinIO |
+| :--- | :---: | :---: |
+| **Runtime / Language** | Rust (native async binary, no GC) | Go (native binary + embedded web console & erasure engine) |
+| **Base Container Image** | `scratch` (static `musl`) | UBI / Linux base image |
+| **Binary Size** | **1.7 MB** *(measured stripped release build, arm64)* | ~95–100 MB *(typical)* |
+| **Typical Idle RAM** | ~2–10 MiB *(baseline estimate)* | ~100–250+ MiB *(baseline estimate)* |
+| **Storage Overhead** | Direct 1:1 filesystem files (zero metadata DB) | `.minio.sys` metadata + erasure/`xl.meta` format |
+| **Legacy OS Support** | Linux, macOS, **FreeBSD 11.2+** | Modern Linux, macOS, Windows |
+
+> **Reproduce exact live numbers on your hardware:**
+> With Docker running, execute the included benchmark script to measure Docker image size, binary size, cold start time, idle RAM, peak RAM under concurrent load (`100 PUT 64KB + 100 GET + 100 HEAD`), and throughput side by side:
+> ```bash
+> ./scripts/benchmark-vs-minio.sh
+> ```
 
 ## 🔧 Running as a Service
 

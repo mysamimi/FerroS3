@@ -1,0 +1,17 @@
+target/
+.git/
+.github/
+.claude/
+data/
+test_data/
+my-servers/
+assets/
+packaging/
+scripts/
+config.yaml
+*.md
+Dockerfile*
+build-freebsd11.sh
+Makefile
+openapi.yaml
+.local/
