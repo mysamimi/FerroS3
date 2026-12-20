@@ -323,4 +323,34 @@ mod tests {
         );
         assert_eq!(head_content_length(state, "k.txt").await, "5");
     }
+
+    async fn ready_status(storage: &std::path::Path) -> StatusCode {
+        let mut config = head_state(storage, 30).config.clone();
+        config.auth = Some(crate::config::AuthConfig {
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+        });
+        let request = Request::builder().uri("/health/ready").body(Body::empty()).unwrap();
+        build_app(build_state(&config)).oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn ready_is_ok_without_credentials_when_storage_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(ready_status(dir.path()).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn ready_is_unavailable_when_storage_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(ready_status(&dir.path().join("gone")).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn ready_is_unavailable_when_storage_is_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(ready_status(&file).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
 }
