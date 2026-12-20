@@ -142,8 +142,20 @@ pub fn build_docs_router() -> Router {
         .route("/docs/", get(crate::openapi::swagger_ui_html))
 }
 
+/// Probes for orchestrators and load balancers. Kept outside the auth and timeout
+/// layers: probes carry no credentials, and the handler bounds its own storage checks.
+/// The static `/health/ready` path wins over the `/:bucket/*key` route, so an object
+/// `ready` in a bucket named `health` cannot be reached.
+pub fn build_health_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health/ready", get(crate::handlers::health::ready))
+        .with_state(state)
+}
+
 pub fn build_app(state: Arc<AppState>) -> Router {
-    let app = Router::new().merge(build_api_router(state));
+    let app = Router::new()
+        .merge(build_health_router(state.clone()))
+        .merge(build_api_router(state));
 
     #[cfg(debug_assertions)]
     let app = app.merge(build_docs_router());
