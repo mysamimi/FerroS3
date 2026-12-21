@@ -495,6 +495,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs: true,
+            health: Default::default(),
             stat_cache_ttl_secs: 30,
             auth: None,
             buckets: vec![BucketConfig { name: bucket_name.to_string(), storage: storage_path.to_string() }],
@@ -504,6 +505,7 @@ mod tests {
             config,
             cache: Cache::new(10),
             storage_map,
+            health: crate::handlers::health::HealthState::from_config(&Default::default()).unwrap(),
         })
     }
 

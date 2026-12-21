@@ -68,6 +68,9 @@ pub fn build_state(config: &Config) -> Arc<AppState> {
         // initial capacity, so the cache grew without bound).
         cache: Cache::new(config.cache_size),
         storage_map,
+        // Fail at startup, like other config errors, not on the first probe.
+        health: crate::handlers::health::HealthState::from_config(&config.health)
+            .unwrap_or_else(|e| panic!("invalid health config: {e}")),
     })
 }
 
@@ -184,6 +187,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: seconds,
             prune_empty_dirs: true,
+            health: Default::default(),
             stat_cache_ttl_secs: 30,
             auth: None,
             buckets: Vec::<BucketConfig>::new(),
@@ -247,6 +251,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs: true,
+            health: Default::default(),
             stat_cache_ttl_secs: 30,
             auth: None,
             buckets: vec![],
@@ -279,6 +284,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs: true,
+            health: Default::default(),
             auth: None,
             buckets: vec![BucketConfig {
                 name: "b".to_string(),
