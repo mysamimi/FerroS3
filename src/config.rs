@@ -46,6 +46,41 @@ pub struct Config {
     pub prune_empty_dirs: bool,
     pub auth: Option<AuthConfig>,
     pub buckets: Vec<BucketConfig>,
+    /// `GET /health/ready` access policy. Optional; the defaults serve everyone the
+    /// cached result.
+    #[serde(default)]
+    pub health: HealthConfig,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct HealthConfig {
+    /// Networks (`10.0.0.0/8`, `fd00::/8`) or addresses whose probes always get a live
+    /// storage check. Put the orchestrator and monitoring here.
+    #[serde(default)]
+    pub allowlist: Vec<String>,
+    /// Proxies or load balancers whose `X-Forwarded-For` header is believed. Leave
+    /// empty when clients connect directly; any other peer's header is ignored, so it
+    /// can't be used to claim an allowlisted address.
+    #[serde(default)]
+    pub trusted_proxies: Vec<String>,
+    /// How long a probe result is served to callers outside the allowlist before it is
+    /// rechecked (default 600).
+    #[serde(default = "default_health_cache_ttl_secs")]
+    pub cache_ttl_secs: u64,
+}
+
+impl Default for HealthConfig {
+    fn default() -> Self {
+        HealthConfig {
+            allowlist: Vec::new(),
+            trusted_proxies: Vec::new(),
+            cache_ttl_secs: default_health_cache_ttl_secs(),
+        }
+    }
+}
+
+fn default_health_cache_ttl_secs() -> u64 {
+    600
 }
 
 fn default_cache_size() -> usize {

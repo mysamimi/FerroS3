@@ -41,6 +41,7 @@ impl TestServer {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs,
+            health: Default::default(),
             auth: Some(AuthConfig {
                 access_key: "test_key".to_string(),
                 secret_key: "test_secret".to_string(),

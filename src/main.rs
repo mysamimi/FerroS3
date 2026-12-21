@@ -48,7 +48,7 @@ async fn main() {
         .expect("Failed to bind TCP listener");
     println!("Rust S3 Proxy listening on http://{}", addr);
 
-    axum::serve(listener, app)
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .await
         .expect("server error");
 }
@@ -101,7 +101,7 @@ async fn main() {
 #[cfg(target_os = "freebsd")]
 fn serve_blocking_connection(
     mut stream: StdTcpStream,
-    _peer: std::net::SocketAddr,
+    peer: std::net::SocketAddr,
     app: Router,
     handle: tokio::runtime::Handle,
 ) -> io::Result<()> {
@@ -139,9 +139,13 @@ fn serve_blocking_connection(
         if let Some(headers_mut) = builder.headers_mut() {
             *headers_mut = head.headers;
         }
-        let request = builder
+        let mut request = builder
             .body(Body::from(body))
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "failed to build request"))?;
+
+        // Same extension axum::serve provides, so handlers see the client address on
+        // both servers (the readiness probe's allowlist depends on it).
+        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
 
         let response = handle
             .block_on(app.clone().oneshot(request))

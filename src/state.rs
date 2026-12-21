@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use quick_cache::sync::Cache;
 use crate::config::Config;
 use crate::cache::CachedStat;
+use crate::handlers::health::HealthState;
 
 pub struct AppState {
     pub config: Config,
@@ -11,4 +12,5 @@ pub struct AppState {
     /// grow the cache without limit.
     pub cache: Cache<String, CachedStat>,
     pub storage_map: HashMap<String, PathBuf>,
+    pub health: HealthState,
 }

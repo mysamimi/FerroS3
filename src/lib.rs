@@ -68,6 +68,9 @@ pub fn build_state(config: &Config) -> Arc<AppState> {
         // initial capacity, so the cache grew without bound).
         cache: Cache::new(config.cache_size),
         storage_map,
+        // Fail at startup, like other config errors, not on the first probe.
+        health: crate::handlers::health::HealthState::from_config(&config.health)
+            .unwrap_or_else(|e| panic!("invalid health config: {e}")),
     })
 }
 
@@ -142,8 +145,20 @@ pub fn build_docs_router() -> Router {
         .route("/docs/", get(crate::openapi::swagger_ui_html))
 }
 
+/// Probes for orchestrators and load balancers. Kept outside the auth and timeout
+/// layers: probes carry no credentials, and the handler bounds its own storage checks.
+/// The static `/health/ready` path wins over the `/:bucket/*key` route, so an object
+/// `ready` in a bucket named `health` cannot be reached.
+pub fn build_health_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/health/ready", get(crate::handlers::health::ready))
+        .with_state(state)
+}
+
 pub fn build_app(state: Arc<AppState>) -> Router {
-    let app = Router::new().merge(build_api_router(state));
+    let app = Router::new()
+        .merge(build_health_router(state.clone()))
+        .merge(build_api_router(state));
 
     #[cfg(debug_assertions)]
     let app = app.merge(build_docs_router());
@@ -172,6 +187,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: seconds,
             prune_empty_dirs: true,
+            health: Default::default(),
             stat_cache_ttl_secs: 30,
             auth: None,
             buckets: Vec::<BucketConfig>::new(),
@@ -235,6 +251,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs: true,
+            health: Default::default(),
             stat_cache_ttl_secs: 30,
             auth: None,
             buckets: vec![],
@@ -267,6 +284,7 @@ mod tests {
             fsync: true,
             request_timeout_secs: 30,
             prune_empty_dirs: true,
+            health: Default::default(),
             auth: None,
             buckets: vec![BucketConfig {
                 name: "b".to_string(),
@@ -310,5 +328,75 @@ mod tests {
             CachedStat { size: 999, mod_time: Utc::now(), etag: "\"x\"".into(), cached_at: stored_at },
         );
         assert_eq!(head_content_length(state, "k.txt").await, "5");
+    }
+
+    async fn ready_status(storage: &std::path::Path) -> StatusCode {
+        let mut config = head_state(storage, 30).config.clone();
+        config.auth = Some(crate::config::AuthConfig {
+            access_key: "ak".into(),
+            secret_key: "sk".into(),
+        });
+        let request = Request::builder().uri("/health/ready").body(Body::empty()).unwrap();
+        build_app(build_state(&config)).oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn ready_is_ok_without_credentials_when_storage_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(ready_status(dir.path()).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn ready_is_unavailable_when_storage_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(ready_status(&dir.path().join("gone")).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn ready_is_unavailable_when_storage_is_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("f");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(ready_status(&file).await, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    fn probe_app(storage: &std::path::Path, allowlist: &[&str]) -> Router {
+        let mut config = head_state(storage, 30).config.clone();
+        config.health.allowlist = allowlist.iter().map(|s| s.to_string()).collect();
+        build_app(build_state(&config))
+    }
+
+    async fn probe_from(app: &Router, peer: &str) -> StatusCode {
+        let mut request = Request::builder().uri("/health/ready").body(Body::empty()).unwrap();
+        let addr: std::net::SocketAddr = format!("{peer}:40000").parse().unwrap();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+        app.clone().oneshot(request).await.unwrap().status()
+    }
+
+    #[tokio::test]
+    async fn public_probe_is_served_from_cache_within_ttl() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = dir.path().join("s");
+        std::fs::create_dir(&storage).unwrap();
+        let app = probe_app(&storage, &["10.0.0.0/8"]);
+        // No cached result yet: the first public probe runs the check.
+        assert_eq!(probe_from(&app, "8.8.8.8").await, StatusCode::OK);
+        std::fs::remove_dir(&storage).unwrap();
+        // Storage is gone, but outsiders keep getting the cached result.
+        assert_eq!(probe_from(&app, "8.8.8.8").await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn allowlisted_probe_is_live_and_refreshes_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = dir.path().join("s");
+        std::fs::create_dir(&storage).unwrap();
+        let app = probe_app(&storage, &["10.0.0.0/8"]);
+        assert_eq!(probe_from(&app, "8.8.8.8").await, StatusCode::OK);
+        std::fs::remove_dir(&storage).unwrap();
+        // The allowlisted caller sees the outage immediately...
+        assert_eq!(probe_from(&app, "10.1.2.3").await, StatusCode::SERVICE_UNAVAILABLE);
+        // ...and its result replaces the stale one outsiders were getting.
+        assert_eq!(probe_from(&app, "8.8.8.8").await, StatusCode::SERVICE_UNAVAILABLE);
     }
 }
