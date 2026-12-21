@@ -26,6 +26,10 @@ The runtime configuration is read from `config.yaml` in the current working dire
 | `fsync` | boolean | no | Fsync each uploaded object before acknowledging the PUT. Defaults to `true`. |
 | `request_timeout_secs` | integer | no | Seconds a request may take to produce a response before it fails with `504 RequestTimeout`. Defaults to `30`; `0` disables. Body-carrying requests (PUT/POST) and response-body streaming are exempt. |
 | `prune_empty_dirs` | boolean | no | Remove a directory left empty by a DELETE, and every empty directory above it, stopping at the bucket's storage directory. Defaults to `true`. Never removes a directory that still holds anything. |
+| `health` | object | no | Access policy for `GET /health/ready`. |
+| `health.allowlist` | array | no | Networks (`10.0.0.0/8`) or addresses whose probes always get a live storage check. Defaults to empty. |
+| `health.trusted_proxies` | array | no | Proxies whose `X-Forwarded-For` header is believed when identifying the client. Defaults to empty; any other peer's header is ignored. |
+| `health.cache_ttl_secs` | integer | no | Seconds a probe result is served to callers outside the allowlist before it is rechecked. Defaults to `600`. |
 | `auth` | object | no | Enables request authentication when present. |
 | `auth.access_key` | string | yes, when `auth` exists | Access key used by simple auth and SigV4. |
 | `auth.secret_key` | string | yes, when `auth` exists | Secret key used by SigV4. |
@@ -57,6 +61,7 @@ The implementation currently uses:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/health/ready` | Readiness probe (no auth) |
 | `GET` | `/` | List configured buckets |
 | `HEAD` | `/:bucket` | Check whether a bucket exists |
 | `GET` | `/:bucket/` | List objects in a bucket |
@@ -80,6 +85,27 @@ aws --endpoint-url http://127.0.0.1:8080 s3 ls
 aws --endpoint-url http://127.0.0.1:8080 s3 cp ./local-file.txt s3://my-bucket/path/to/file.txt
 aws --endpoint-url http://127.0.0.1:8080 s3 cp s3://my-bucket/path/to/file.txt ./downloaded-file.txt
 ```
+
+## `GET /health/ready`
+
+Readiness probe for orchestrators and load balancers. Requires no authentication and
+reveals nothing beyond ready / not ready.
+
+### Responses
+
+- `200 {"status":"ready"}`: every bucket's storage directory answered a `stat` within 2 seconds.
+- `503 {"status":"not_ready"}`: a storage directory is missing, isn't a directory, or didn't answer in time.
+
+### Behavior notes
+
+- Clients in `health.allowlist` get a live result. Everyone else gets the last result while it is
+  younger than `health.cache_ttl_secs` and triggers a check only when there is none.
+- At most one check runs at a time and every waiting probe shares its result, so a flood of
+  probes can't pile stat calls onto a hung storage mount.
+- The client is the TCP peer. `X-Forwarded-For` is used only when the peer is in
+  `health.trusted_proxies`; then the rightmost address that isn't a trusted proxy is the client.
+- Use it as a readiness probe, not a liveness probe: restarting doesn't fix a hung mount.
+- An object named `ready` in a bucket named `health` is shadowed by this route.
 
 ## `GET /`
 

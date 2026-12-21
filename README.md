@@ -86,6 +86,12 @@ request_timeout_secs: 30
 # true). Only ever removes empty directories; set to false if something outside FerroS3
 # depends on those directories existing.
 prune_empty_dirs: true
+# GET /health/ready access policy (optional). Allowlisted clients always get a live
+# storage check; everyone else gets the last result for up to cache_ttl_secs.
+health:
+  allowlist: ["10.0.0.0/8"]       # orchestrator, monitoring
+  trusted_proxies: []             # LBs whose X-Forwarded-For is believed
+  cache_ttl_secs: 600
 auth:
   access_key: "YOUR_ACCESS_KEY"
   secret_key: "YOUR_SECRET_KEY"
