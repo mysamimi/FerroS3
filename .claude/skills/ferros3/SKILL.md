@@ -139,6 +139,7 @@ function so existing deployed `config.yaml` files keep working, extend the
 ignored (a live server config already carries a typo'd `sync: true` that does nothing).
 
 **Releasing / deploying** — [references/build-deploy.md](references/build-deploy.md).
+Before tagging a `v*` release, **always bump `version` in `Cargo.toml` (and refresh `Cargo.lock` via `cargo check`) to match the tag**, commit, and push — `.github/workflows/release.yml` runs `cargo publish`, which reads `Cargo.toml` (not the git tag) and fails if that version already exists on crates.io.
 Deployment is `rsync` of a bare binary, so the startup banner from `build_stamp()` is the
 only way to tell which revision is running. Never break that line's format.
 

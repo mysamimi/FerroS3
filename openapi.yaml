@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FerroS3 API
-  version: 0.1.0
+  version: 0.1.2
   description: S3-compatible filesystem-backed proxy for local directories.
 servers:
   - url: http://127.0.0.1:8080

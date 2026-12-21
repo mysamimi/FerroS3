@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Verify that pushed release tags (refs/tags/v*) match Cargo.toml and openapi.yaml.
+ZERO_OID="0000000000000000000000000000000000000000"
+
+repo_root="$(git rev-parse --show-toplevel)"
+cargo_version="$(awk -F'"' '/^version = / { print $2; exit }' "$repo_root/Cargo.toml")"
+openapi_version="$(awk '/^  version:/ { print $2; exit }' "$repo_root/openapi.yaml")"
+
+while read -r local_ref local_oid _remote_ref _remote_oid; do
+  # Skip tag deletions.
+  if [ "$local_oid" = "$ZERO_OID" ]; then
+    continue
+  fi
+
+  case "$local_ref" in
+    refs/tags/v*)
+      tag_version="${local_ref#refs/tags/v}"
+      if [ "$cargo_version" != "$tag_version" ]; then
+        echo "pre-push: tag v$tag_version does not match Cargo.toml version ($cargo_version)." >&2
+        echo "Update Cargo.toml (and run 'cargo check' for Cargo.lock) before tagging." >&2
+        exit 1
+      fi
+      if [ "$openapi_version" != "$tag_version" ]; then
+        echo "pre-push: tag v$tag_version does not match openapi.yaml version ($openapi_version)." >&2
+        echo "Update openapi.yaml before tagging." >&2
+        exit 1
+      fi
+      ;;
+  esac
+done

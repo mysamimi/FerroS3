@@ -110,6 +110,5 @@ ignored by serde. Unknown keys never fail to parse; that cuts both ways.
 
 ## Releasing
 
-Tag `v*` and push. `.github/workflows/release.yml` builds `x86_64-unknown-linux-gnu` and
-`x86_64-unknown-freebsd` with `cross`, plus the legacy FreeBSD 11.2 artifact through the
-Docker pipeline, tars each binary and attaches them to the GitHub release.
+1. **Bump `version` in `Cargo.toml` and `openapi.yaml` first** to match the intended tag (e.g. `0.1.2` for `v0.1.2`), run `cargo check` so `Cargo.lock` updates, and commit/push to `main` before creating the tag. `.github/workflows/release.yml` runs a `validate` job first (and `scripts/pre-push` checks this locally when installed at `.git/hooks/pre-push`) because `cargo publish` reads the version from `Cargo.toml` (not the git tag) and fails with `already exists on crates.io index` if `Cargo.toml` was not bumped.
+2. Tag `v*` and push. `.github/workflows/release.yml` builds `x86_64-unknown-linux-gnu` and `x86_64-unknown-freebsd` with `cross`, builds the legacy FreeBSD 11.2 artifact through the Docker pipeline, attaches the tarballs to the GitHub release, pushes multi-arch Docker images (`ghcr.io` and optionally Docker Hub), and publishes the crate to `crates.io`.

@@ -10,8 +10,31 @@ permissions:
   packages: write
 
 jobs:
+  validate:
+    name: Validate release version
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check tag matches Cargo.toml and openapi.yaml
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          cargo_version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          openapi_version="$(awk '/^  version:/ { print $2; exit }' openapi.yaml)"
+          echo "Tag: $tag_version | Cargo.toml: $cargo_version | openapi.yaml: $openapi_version"
+          if [ "$cargo_version" != "$tag_version" ]; then
+            echo "::error::Tag v$tag_version does not match Cargo.toml version ($cargo_version)"
+            exit 1
+          fi
+          if [ "$openapi_version" != "$tag_version" ]; then
+            echo "::error::Tag v$tag_version does not match openapi.yaml version ($openapi_version)"
+            exit 1
+          fi
+
   build:
     name: Build for ${{ matrix.target }}
+    needs: validate
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -47,6 +70,7 @@ jobs:
 
   build-freebsd11:
     name: Build for FreeBSD 11.2 (legacy)
+    needs: validate
     runs-on: ubuntu-latest
 
     steps:
@@ -73,6 +97,7 @@ jobs:
 
   docker:
     name: Build and push Docker images
+    needs: validate
     runs-on: ubuntu-latest
 
     steps:
@@ -144,6 +169,7 @@ jobs:
 
   publish-crate:
     name: Publish to crates.io
+    needs: validate
     runs-on: ubuntu-latest
 
     steps:

@@ -1,6 +1,6 @@
 [package]
 name = "ferros3"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 description = "A high-performance, minimalist S3-compatible proxy written in Rust."
