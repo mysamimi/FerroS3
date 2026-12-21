@@ -194,3 +194,69 @@ async fn storage_is_ready(path: &Path) -> bool {
         Ok(Ok(meta)) if meta.is_dir()
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(allowlist: &[&str], trusted_proxies: &[&str]) -> HealthState {
+        HealthState::from_config(&HealthConfig {
+            allowlist: allowlist.iter().map(|s| s.to_string()).collect(),
+            trusted_proxies: trusted_proxies.iter().map(|s| s.to_string()).collect(),
+            cache_ttl_secs: 600,
+        })
+        .unwrap()
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
+    fn xff(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", value.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn ipnet_matches_cidr_ranges_and_bare_addresses() {
+        let net: IpNet = "10.1.0.0/16".parse().unwrap();
+        assert!(net.contains(ip("10.1.255.7")));
+        assert!(!net.contains(ip("10.2.0.1")));
+        assert!(net.contains(ip("::ffff:10.1.0.9")), "IPv4-mapped IPv6 must match");
+        let host: IpNet = "192.168.1.5".parse().unwrap();
+        assert!(host.contains(ip("192.168.1.5")));
+        assert!(!host.contains(ip("192.168.1.6")));
+        let any: IpNet = "0.0.0.0/0".parse().unwrap();
+        assert!(any.contains(ip("8.8.8.8")));
+        let v6: IpNet = "fd00::/8".parse().unwrap();
+        assert!(v6.contains(ip("fd12::1")));
+        assert!(!v6.contains(ip("10.0.0.1")));
+    }
+
+    #[test]
+    fn ipnet_rejects_bad_input() {
+        for bad in ["10.0.0.0/33", "fd00::/129", "nope", "10.0.0.0/x", ""] {
+            assert!(bad.parse::<IpNet>().is_err(), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn forwarded_for_is_ignored_from_untrusted_peers() {
+        let health = state(&["10.0.0.0/8"], &["172.16.0.1"]);
+        // A direct client claiming to be allowlisted is still itself.
+        assert_eq!(health.client_ip(Some(ip("8.8.8.8")), &xff("10.0.0.1")), Some(ip("8.8.8.8")));
+    }
+
+    #[test]
+    fn forwarded_for_from_trusted_proxy_picks_rightmost_untrusted_hop() {
+        let health = state(&[], &["172.16.0.0/24"]);
+        // The client spoofed "10.0.0.1"; the proxy appended the real address after it.
+        let headers = xff("10.0.0.1, 8.8.8.8, 172.16.0.2");
+        assert_eq!(health.client_ip(Some(ip("172.16.0.1")), &headers), Some(ip("8.8.8.8")));
+        // No header: the proxy itself is the client.
+        assert_eq!(health.client_ip(Some(ip("172.16.0.1")), &HeaderMap::new()), Some(ip("172.16.0.1")));
+        // Garbage header: fall back to the proxy rather than guessing.
+        assert_eq!(health.client_ip(Some(ip("172.16.0.1")), &xff("evil")), Some(ip("172.16.0.1")));
+    }
+}
